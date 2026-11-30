@@ -3,10 +3,6 @@ kind: Application
 metadata:
   name: hashicorpvault
   namespace: argocd-qa
-  annotations:
-    # Server-Side Diff fails on Deployment.spec.strategy ($retainKeys not in Argo's schema,
-    # Argo CD v2.14.2). Fall back to the legacy diff for this app. See argo-registry/qa/ISSUES.md #3.
-    argocd.argoproj.io/compare-options: ServerSideDiff=false
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
@@ -45,7 +41,8 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
-      - ServerSideApply=true
+      # ServerSideApply=true fails on Deployment.spec.strategy ($retainKeys) with Argo CD v2.14.2.
+      # Client-side apply verified: sync succeeds, hashicorpvault-0 not restarted. See argo-registry/qa/ISSUES.md #3.
       - RespectIgnoreDifferences=true
     # prune intentionally OFF: Vault PVs are precious; an accidental git removal of a
     # chart-rendered resource (e.g. PVC) must NOT cascade-delete data.
