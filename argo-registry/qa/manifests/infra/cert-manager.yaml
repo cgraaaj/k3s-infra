@@ -3,6 +3,10 @@ kind: Application
 metadata:
   name: cert-manager
   namespace: argocd-qa
+  annotations:
+    # Server-Side Diff fails on Deployment.spec.strategy ($retainKeys not in Argo's schema,
+    # Argo CD v2.14.2). Fall back to the legacy diff for this app. See argo-registry/qa/ISSUES.md #3.
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:

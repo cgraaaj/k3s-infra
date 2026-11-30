@@ -1,0 +1,88 @@
+# QA Argo CD: current issues and long-term fixes
+
+Snapshot taken 2026-11-30 from the `dev` context (cluster API via VIP `10.19.94.251`).
+Scope: the Applications in namespace `argocd-qa`. Status is what the cluster reported
+at snapshot time; fixes marked *pending* are not yet applied to the cluster.
+
+## Summary
+
+| # | App | Symptom | Root cause (verified) | Status |
+|---|-----|---------|-----------------------|--------|
+| 1 | `loki` | Pod `loki-0` in CrashLoopBackOff (561 restarts) | `limits_config.volume_enabled` is not a valid key for Loki 2.6.1 | **Fixed in repo** (key removed in `monitoring/loki-stack/values.yaml`); pending sync |
+| 2 | `loki` | Secret handling | Plaintext S3 credentials were committed to git in `monitoring/loki-stack/values.yaml` (history; values redacted here) | **Pending** (uncommitted change swaps to a `REPLACE_FROM_VAULT` placeholder; no secret source wired yet) |
+| 3 | `hashicorpvault`, `cert-manager` | OutOfSync / Failed, `SyncError` | Server-Side Diff uses an Argo CD schema that doesn't know `Deployment.spec.strategy` fields: `.spec.strategy.$retainKeys: field not declared in schema` (Argo CD v2.14.2; see argoproj/argo-cd#17358, #20458) | **Fixed in repo** (`ServerSideDiff=false` annotation on both Applications); pending sync |
+| 4 | `hashicorpvault` | CronJobs OutOfSync | `redis-acl-saver`, `vault-redis-creds-verifier`, `vault-unseal` drift from the repo | Open |
+| 5 | `prometheus` | OutOfSync, `SyncError` | Leftover `ClusterRole/Role/...-prometheus-admission` objects already exist from an earlier install; `Namespace/monitoring` and `Endpoints/prometheus-kube-scheduler` failed with `apiserver not ready` during the etcd outage | Open |
+| 6 | `prometheus` | DaemonSet `node-exporter` Progressing (7 of 8) | `enigma` (10.100.100.4) is NotReady, so its node-exporter cannot update | Blocked by #11 |
+| 7 | CRDs under `prometheus` | 10 `CustomResourceDefinition` objects OutOfSync | CRD drift (typically the chart's CRD annotations/size); not yet inspected | Open |
+| 8 | `sealed-secrets` | `ComparisonError`, Deployment Degraded | Chart `1.16.1` fetch from `https://bitnami-labs.github.io/sealed-secrets` returns 404. The Application is **not defined in `argo-registry/qa`**, so it was created outside Git and uses the `default` project | Open |
+| 9 | `stockx-svc` | `ComparisonError: authentication required` | Source `https://github.com/cgraaaj/stockx-svc-k8s.git` is private and Argo CD has no repository credential for it | Open |
+| 10 | `traefik` (inside `bootstrap-qa`) | `bootstrap-qa` OutOfSync | Child Application `traefik` drifts from Git; related uncommitted change in `argo-registry/qa/manifests/infra/traefik.yaml` | Open |
+| 11 | `enigma` (node) | Not reachable; etcd voter but NotReady | Node is on `10.100.100.x`, not reachable from the node LAN or wraithking. Still an etcd voter, so the cluster has zero etcd fault tolerance | Open (see `k3s-ha/README.md`) |
+| 12 | `kube-vip-pudge` (static pod) | CrashLoopBackOff (2,700+ restarts) | Port 2112 already bound by `kube-vip-ds` DaemonSet; in-cluster config missing | Open (see `k3s-ha/README.md`) |
+| 13 | Cluster-wide | High restart counts (e.g. `kube-state-metrics` 3,838, `csi-provisioner` 2,618, Longhorn `csi-*` 100+, `grafana` 50) | Control-plane flapping and node instability (see #11, #12) rather than individual app bugs | Open |
+| 14 | `longhorn` | `Service/longhorn-conversion-webhook` OutOfSync; the Service has no endpoints | Selector `longhorn.io/conversion-webhook` matches no pods in this Longhorn version. Likely chart drift | Open (not yet inspected) |
+
+Also seen: `argocd-test` has its own `sealed-secrets` Deployment at `0/1`, and `argocd`
+has two Applications (`guestbook`, `sa-cache-manager`) with no sync status.
+
+## Immediate fixes
+
+1. **Loki**: commit the `volume_enabled` removal and let Argo sync. Verify `loki-0` reaches Running.
+   This removes the Loki crash and the `node-exporter` alert noise that depends on it.
+2. **Loki credentials**: rotate the S3 credentials that were committed in `values.yaml` (see row 2)
+   is in git history. Then choose one secret source (see long-term item L2). Do not commit the
+   placeholder as the final value.
+3. **sealed-secrets**: remove the orphan Application or move it into Git. Update the chart source
+   to a reachable repository.
+4. **prometheus**: delete the stale `*-prometheus-admission` RBAC objects, then let Argo recreate them.
+   Re-sync once the API is stable.
+
+## Long-term fixes
+
+L1. **Every QA Application lives in Git.** `argo-registry/qa/manifests` is the source of truth. Any
+    Application created by hand (e.g. `sealed-secrets`) gets exported into Git, or deleted. Add a
+    periodic check that lists Applications in `argocd-qa` and fails if one has no manifest.
+
+L2. **No credentials in Git.** Use one mechanism: either Sealed Secrets (already present, once #8 is
+    fixed) or External Secrets with Vault. The `loki` S3 values move out of `values.yaml`. Secret
+    references go in Git, values do not.
+
+L3. **Pin charts to reachable, mirrored sources.** Use a chart repository we can reach reliably, or
+    mirror the chart into the internal registry. Add a dry-run check to CI for every chart version
+    bump. The `sealed-secrets` 404 is an example of what this prevents.
+
+L4. **Private repos need credentials in Argo CD.** Add a repository credential for
+    `cgraaaj/stockx-svc-k8s` (deploy key or token, sealed) and document it in the bootstrap steps.
+
+L5. **Handle CRDs and drift explicitly.** Use `ServerSideApply` for CRD-heavy charts. Add
+    `ignoreDifferences` only for fields that are known to be server-managed (for example
+    CRD `status` and `caBundle`), and document why each is there.
+
+L6. **Remove stale hook and leftover objects in a controlled way.** When a chart changes its hook
+    names (as `prometheus-admission` did), delete the old objects in the same PR that changes the
+    chart, and note the step in the PR description.
+
+L7. **Control-plane HA.** The cluster currently has three etcd voters, one of which (`enigma`) is
+    unreachable. Either restore `enigma` on a reachable network or replace it with a third
+    control-plane node that stays on the node LAN. Until then, any further control-plane failure
+    takes down every Application above. See `k3s-ha/README.md`.
+
+L8. **Remove the duplicate kube-vip.** Either keep the `kube-vip-ds` DaemonSet and delete the
+    `pudge` static pod, or the reverse. Record which one is authoritative in `k3s-ha/README.md`.
+
+L9. **Alert on Application health.** Alert when an Application is not `Synced` and `Healthy` for
+    more than 15 minutes, and when a pod restarts more than N times in an hour. This would have
+    caught the Loki crash and the hashicorpvault drift.
+
+L10. **Review this document.** Re-run the Application listing, update the table, and mark items
+    closed. Each item should link to the PR that fixed it.
+
+## Verification commands
+
+```sh
+kubectl --context dev -n argocd-qa get applications.argoproj.io \
+  -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status'
+kubectl --context dev -n loki get pods
+kubectl --context dev --request-timeout=15s get --raw "/readyz?verbose" | grep etcd
+```
