@@ -47,6 +47,15 @@ spec:
             forwardedHeaders:
               trustedIPs:
                 - "10.19.94.0/24"
+            # Accept PROXY protocol from the front Docker Traefik (10.19.94.72)
+            # on the TLS-passthrough hop so the real client IP is preserved for
+            # every passthrough app (mediaradar, grafana, argocd, ...). Parsing
+            # is optional per entrypoint: connections with OR without a PROXY
+            # header are accepted, so enabling this alone is non-breaking. The
+            # Docker Traefik side must send proxyProtocol v2 for the IP to be used.
+            proxyProtocol:
+              trustedIPs:
+                - "10.19.94.72/32"
         ingressRoute:
           dashboard:
             enabled: false

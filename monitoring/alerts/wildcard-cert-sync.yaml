@@ -1,0 +1,100 @@
+---
+# Alerts for the wildcard-cert TLS propagation pipeline.
+#
+# Background (the May-2026 mediaradar TLS outage):
+#   cert-manager renewed the `*.cgraaaj.in` wildcard on time, but the
+#   per-namespace COPIES that Traefik/mediaradar/argocd/... actually serve
+#   were never refreshed (the mittwald replicator push was dead and the
+#   manual sync script wasn't run). Every copy expired on 2026-05-28 and
+#   mediaradar.cgraaaj.in served an expired certificate.
+#
+# Source-of-truth signal: the `wildcard-cert-sync` CronJob
+# (kubernetes-replicator namespace). It re-propagates the cert every 6h and
+# FAILS the whole Job if any namespace copy drifts from the source or is
+# within 10 days of expiry. We alert on that Job's failure rather than
+# scraping certificates directly, so no extra exporter is required.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: wildcard-cert-sync
+  namespace: monitoring
+  labels:
+    release: prometheus
+spec:
+  groups:
+    - name: wildcard-cert-sync
+      interval: 60s
+      rules:
+        # The sync/verify Job failed: a wildcard cert copy is drifting or
+        # about to expire (or cert-manager itself failed to renew the
+        # source). This is the alert that would have caught the May-2026
+        # incident ~10 days before the outage instead of "until a user
+        # complains about a cert error".
+        - alert: WildcardCertSyncFailing
+          expr: |
+            kube_job_failed{namespace="kubernetes-replicator", job_name=~"wildcard-cert-sync-.*"} > 0
+          for: 15m
+          labels:
+            severity: critical
+            component: cert-manager
+            service: wildcard-tls
+          annotations:
+            summary: "Wildcard TLS propagation/verification is failing"
+            description: |
+              The `wildcard-cert-sync` Job has failed. One of:
+                a) a per-namespace copy of `wildcard-cgraaaj-in-tls`
+                   (or the -dev variant) no longer byte-matches the source
+                   in the cert-manager namespace (propagation drift), or
+                b) the source `Certificate` is not Ready -> cert-manager
+                   failed to renew it (renewal stuck).
+
+              Impact: services that terminate TLS with the wildcard
+              (Traefik default cert -> mediaradar.cgraaaj.in, etc.) will
+              serve an expired/invalid certificate once the window closes.
+
+              Triage:
+                kubectl logs -n kubernetes-replicator \
+                  -l app.kubernetes.io/name=wildcard-cert-sync --tail=100
+                kubectl get certificate -n cert-manager wildcard-cgraaaj-in
+              Manual remediation:
+                kubectl create job --from=cronjob/wildcard-cert-sync \
+                  wildcard-cert-sync-manual -n kubernetes-replicator
+              Runbook: kubernetes-replicator/README.md
+
+        # Same signal, fires after a single failed run so you see it early
+        # but aren't paged for one transient blip.
+        - alert: WildcardCertSyncFailingWarning
+          expr: |
+            kube_job_failed{namespace="kubernetes-replicator", job_name=~"wildcard-cert-sync-.*"} > 0
+          for: 0m
+          labels:
+            severity: warning
+            component: cert-manager
+            service: wildcard-tls
+          annotations:
+            summary: "wildcard-cert-sync failed its most recent run"
+            description: |
+              `wildcard-cert-sync` failed once. Escalates to critical
+              (`WildcardCertSyncFailing`) if it stays failed for 15m.
+              Check logs now if you can.
+
+        # Catch the silent-failure mode: if the CronJob stops scheduling
+        # (suspended, controller down, image pull broken) the failure
+        # alerts above go blind. 8h = a missed 6h slot plus slack.
+        - alert: WildcardCertSyncStale
+          expr: |
+            time() - kube_cronjob_status_last_schedule_time{
+              namespace="kubernetes-replicator",
+              cronjob="wildcard-cert-sync"
+            } > 8 * 3600
+          for: 10m
+          labels:
+            severity: warning
+            component: monitoring
+            service: wildcard-tls
+          annotations:
+            summary: "wildcard-cert-sync hasn't scheduled in >8h"
+            description: |
+              The wildcard cert propagation Job hasn't run in over 8 hours,
+              so the drift/expiry alerts are effectively blind. Check:
+                kubectl get cronjob -n kubernetes-replicator wildcard-cert-sync

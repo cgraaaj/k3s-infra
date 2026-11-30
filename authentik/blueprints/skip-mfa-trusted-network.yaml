@@ -1,0 +1,77 @@
+# Frictionless SSO on trusted networks (keep identity).
+#
+# Skips the Authenticator Validation (MFA/Duo) stage of the
+# `default-authentication-flow` when the real client IP is on the LAN
+# (10.19.94.0/24) or WireGuard WGFast (10.136.70.0/24), while still forcing
+# full MFA everywhere else. Identity (X-authentik-username) is always preserved.
+#
+# Prereq (Phase 1): internal DNS for *.cgraaaj.in must resolve to the K8s
+# Traefik LB (10.19.94.181) so Traefik sees the real client IP. External
+# traffic arrives via the Docker Traefik (.72) TCP passthrough and is therefore
+# masked as 10.19.94.72 -> explicitly excluded below so it never counts as trusted.
+#
+# This blueprint mirrors the live configuration already applied via `ak shell`.
+# It exists for GitOps reproducibility / disaster recovery. To apply it, load it
+# into Authentik (Customization > Blueprints, or mount into the blueprints dir)
+# and trigger a reconcile. Objects are matched by stable identifiers, so applying
+# it patches the existing shared flow objects rather than recreating them.
+version: 1
+metadata:
+  name: skip-mfa-trusted-network
+  labels:
+    blueprints.goauthentik.io/description: "Skip MFA on LAN + WireGuard, keep identity"
+entries:
+  # 1) The trusted-network decision policy.
+  - id: skip-mfa-trusted-network
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: skip-mfa-trusted-network
+    attrs:
+      execution_logging: true
+      expression: |
+        from ipaddress import ip_address, ip_network
+        # return True  => run the MFA (Authenticator Validation) stage
+        # return False => skip MFA (trusted network)
+        try:
+            client = ip_address(ak_client_ip)
+            trusted = [
+                ip_network("10.19.94.0/24"),   # server/infra LAN
+                ip_network("10.67.13.0/24"),   # client LAN / Wi-Fi
+                ip_network("10.136.70.0/24"),  # WireGuard WGFast
+            ]
+            if client == ip_address("10.19.94.72"):
+                # external traffic that still appears as the Docker Traefik host
+                # -> never treat as trusted
+                result = True
+            else:
+                result = not any(client in net for net in trusted)
+        except Exception:
+            result = True  # fail closed -> require MFA
+        return result
+
+  # 2) Flip the MFA stage binding to AND semantics so the skip policy actually
+  #    wins. With `any` (OR) the default validate-stage policy (which returns
+  #    True normally) would keep MFA on even when our policy returns False.
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      pk: eeec95b7-aba2-4fe4-8d33-41e120e5d24f  # default-authentication-flow order=30 (MFA)
+    attrs:
+      policy_engine_mode: all
+      re_evaluate_policies: true
+
+  # 3) Bind the policy to the MFA stage binding (order after the default policy).
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf skip-mfa-trusted-network
+      target: eeec95b7-aba2-4fe4-8d33-41e120e5d24f
+    attrs:
+      order: 20
+      enabled: true
+      negate: false
+
+  # 4) Long session so re-login is rare on any network (shared cgraaaj.in cookie).
+  - model: authentik_stages_user_login.userloginstage
+    identifiers:
+      name: default-authentication-login
+    attrs:
+      session_duration: days=30

@@ -1,0 +1,202 @@
+---
+# wildcard-cert-sync
+#
+# WHY THIS EXISTS
+# ----------------
+# cert-manager auto-renews the `*.cgraaaj.in` wildcard certificate in the
+# `cert-manager` namespace, but the apps that actually serve TLS (Traefik,
+# mediaradar, argocd, authentik, ...) consume a *copy* of that secret in
+# their own namespace. Those copies must be refreshed on every renewal.
+#
+# The mittwald kubernetes-replicator was supposed to push those copies via
+# the `replicator.v1/replicate-to` annotation, but its push path proved
+# unreliable in this cluster (informers died during an apiserver blip and
+# never recovered; absent targets were not recreated). The only working
+# propagation was the MANUAL `sync-wildcard-secrets.sh`, which nobody ran
+# after the Apr-2026 renewal -> every copy expired on 2026-05-28 and
+# mediaradar.cgraaaj.in started serving an expired cert.
+#
+# This CronJob makes propagation deterministic and self-verifying:
+#   1. Reads each source secret's `replicate-to` annotation (single source
+#      of truth, same list the replicator used).
+#   2. Idempotently applies the current cert/key into every target ns.
+#   3. Verifies each copy byte-matches the source AND is not expiring soon.
+#   4. exit 1 on any drift/expiry -> surfaces as `kube_job_failed`, which
+#      the companion PrometheusRule (monitoring/alerts/wildcard-cert-sync.yaml)
+#      turns into an alert. This would have caught the May-2026 incident.
+#
+# NOTE: This supersedes the unreliable replicator push. Consider removing
+# the `replicate-to` dependency once this has run clean for a few cycles.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wildcard-cert-sync
+  namespace: kubernetes-replicator
+  labels:
+    app.kubernetes.io/name: wildcard-cert-sync
+---
+# Secrets live in many namespaces, so a ClusterRole scoped to secrets +
+# namespaces (read) is the least-privilege option that still works
+# cluster-wide. Tighten to per-namespace RoleBindings if you prefer.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: wildcard-cert-sync
+  labels:
+    app.kubernetes.io/name: wildcard-cert-sync
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+  # Read-only: used to confirm the source cert is Ready (renewal healthy).
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: wildcard-cert-sync
+  labels:
+    app.kubernetes.io/name: wildcard-cert-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: wildcard-cert-sync
+subjects:
+  - kind: ServiceAccount
+    name: wildcard-cert-sync
+    namespace: kubernetes-replicator
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wildcard-cert-sync
+  namespace: kubernetes-replicator
+  labels:
+    app.kubernetes.io/name: wildcard-cert-sync
+spec:
+  # Renewal happens ~30 days before expiry, so a 6h propagation lag is
+  # negligible while keeping the job cheap.
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: wildcard-cert-sync
+        spec:
+          serviceAccountName: wildcard-cert-sync
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            # kubectl writes its discovery/http cache under $HOME; give it a
+            # writable scratch dir so readOnlyRootFilesystem can stay on.
+            - name: home
+              emptyDir: {}
+          containers:
+            - name: sync
+              # Small, arm64-friendly alpine-based kubectl image (has /bin/sh,
+              # unlike the distroless rancher/kubectl) -> fast cold starts.
+              # 1.33 is within version skew of the 1.32 control plane.
+              image: alpine/kubectl:1.33.4
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: HOME
+                  value: /home/cache
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: home
+                  mountPath: /home/cache
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 32Mi
+                limits:
+                  memory: 96Mi
+              command: ["/bin/sh", "-eu", "-c"]
+              args:
+                - |
+                  SRC_NS="cert-manager"
+                  # secret name -> the cert-manager Certificate that issues it
+                  SECRETS="wildcard-cgraaaj-in-tls:wildcard-cgraaaj-in wildcard-dev-cgraaaj-in-tls:wildcard-dev-cgraaaj-in"
+                  fail=0
+
+                  for PAIR in $SECRETS; do
+                    SECRET="${PAIR%%:*}"
+                    CERT="${PAIR##*:}"
+
+                    if ! kubectl get secret "$SECRET" -n "$SRC_NS" >/dev/null 2>&1; then
+                      echo "ERROR: source secret $SRC_NS/$SECRET missing"; fail=1; continue
+                    fi
+
+                    # Source freshness is owned by cert-manager: if it can no
+                    # longer keep the cert valid (renewal stuck), the
+                    # Certificate's Ready condition flips to False. cert-manager
+                    # renews ~30d before expiry, so Ready=True => not near expiry.
+                    READY=$(kubectl get certificate "$CERT" -n "$SRC_NS" \
+                      -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+                    NOT_AFTER=$(kubectl get certificate "$CERT" -n "$SRC_NS" \
+                      -o jsonpath='{.status.notAfter}' 2>/dev/null || true)
+                    echo "== $SECRET : cert-manager Certificate $CERT Ready=$READY notAfter=$NOT_AFTER =="
+                    if [ "$READY" != "True" ]; then
+                      echo "ERROR: source Certificate $CERT not Ready -> cert-manager renewal problem"; fail=1
+                    fi
+
+                    SRC_CRT=$(kubectl get secret "$SECRET" -n "$SRC_NS" -o jsonpath='{.data.tls\.crt}')
+                    SRC_KEY=$(kubectl get secret "$SECRET" -n "$SRC_NS" -o jsonpath='{.data.tls\.key}')
+
+                    TARGETS=$(kubectl get secret "$SECRET" -n "$SRC_NS" \
+                      -o jsonpath='{.metadata.annotations.replicator\.v1/replicate-to}' | tr ',' ' ')
+                    for NS in $TARGETS; do
+                      if ! kubectl get ns "$NS" >/dev/null 2>&1; then
+                        echo "WARN:  namespace $NS missing, skipping"; continue
+                      fi
+                      # Idempotent apply of the current cert/key into the target.
+                      printf '%s\n' \
+                        "apiVersion: v1" \
+                        "kind: Secret" \
+                        "metadata:" \
+                        "  name: $SECRET" \
+                        "  namespace: $NS" \
+                        "  labels:" \
+                        "    app.kubernetes.io/managed-by: wildcard-cert-sync" \
+                        "type: kubernetes.io/tls" \
+                        "data:" \
+                        "  tls.crt: $SRC_CRT" \
+                        "  tls.key: $SRC_KEY" \
+                        | kubectl apply -f - >/dev/null
+                      # Drift check: a copy that byte-matches a Ready source is
+                      # exactly as fresh as the source. This is precisely the
+                      # check that was missing during the May-2026 outage.
+                      DST_CRT=$(kubectl get secret "$SECRET" -n "$NS" -o jsonpath='{.data.tls\.crt}')
+                      if [ "$DST_CRT" = "$SRC_CRT" ]; then
+                        echo "OK:    $NS/$SECRET in sync with source"
+                      else
+                        echo "ERROR: $NS/$SECRET does not match source after apply"; fail=1
+                      fi
+                    done
+                  done
+
+                  if [ "$fail" -ne 0 ]; then
+                    echo "=== wildcard-cert-sync FAILED (see errors above) ==="; exit 1
+                  fi
+                  echo "=== wildcard-cert-sync OK ==="

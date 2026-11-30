@@ -5,9 +5,9 @@ S3 bucket on the in-cluster MinIO as the chunk store.
 
 ## Prerequisites
 
-1. The MinIO `loki` bucket must exist **before** installing/upgrading Loki;
+1. The MinIO `loki-bucket` (scoped user `loki-svc`) must exist **before** installing/upgrading Loki;
    otherwise the chunk writer panics on startup. Create it via the MinIO
-   console (`minio.dev.cgraaaj.in`) or `mc mb local/loki`.
+   `minio/bootstrap-loki.sh` (run with admin creds from Vault).
 2. Longhorn `StorageClass` must be the default — `pvc.yaml` relies on it.
 
 ## Install / upgrade (manual reference — ArgoCD does this automatically)

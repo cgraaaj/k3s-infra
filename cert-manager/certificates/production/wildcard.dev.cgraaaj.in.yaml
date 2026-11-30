@@ -8,7 +8,7 @@ spec:
   secretName: wildcard-dev-cgraaaj-in-tls
   secretTemplate:
     annotations:
-      replicator.v1/replicate-to: "authentik,istio-system,monitoring,stockx,traefik"
+      replicator.v1/replicate-to: "authentik,istio-system,minio,monitoring,stockx,traefik"
   issuerRef:
     name: letsencrypt-production
     kind: ClusterIssuer

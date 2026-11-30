@@ -1,0 +1,26 @@
+---
+# S3 API route for MinIO (port 9000). The console route lives in ingress.yaml.
+# Review before ArgoCD applies: this exposes the S3 endpoint on traefik-external.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: minio-s3
+  namespace: minio
+  annotations:
+    kubernetes.io/ingress.class: traefik-external
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`s3.dev.cgraaaj.in`)
+      kind: Rule
+      services:
+        - name: minio
+          port: 9000
+      # No default-headers middleware: S3 clients do not need browser security
+      # headers, and extra middleware can interfere with large uploads.
+      # TODO(decision): add an ipAllowList middleware for LAN/WireGuard ranges
+      # (10.19.94.0/24, 10.136.70.0/24) once the source IP that Traefik sees
+      # from the Docker host is verified.
+  tls:
+    secretName: wildcard-dev-cgraaaj-in-tls

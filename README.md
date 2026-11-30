@@ -10,7 +10,7 @@ infrastructure, Helm releases, and applications.
 | ------------------------- | ------------------------------------------------------------- |
 | Distribution              | K3s (ARM64)                                                   |
 | Node subnet               | `10.19.94.0/24`                                               |
-| Control plane nodes       | `pudge` (10.19.94.151), `crystalmaiden` (10.19.94.152)        |
+| Control plane nodes       | `pudge` (10.19.94.151), `crystalmaiden` (10.19.94.152), `enigma` (10.100.100.4, remote; NotReady) — see `k3s-ha/README.md` |
 | Worker nodes              | `mirana` (.153), `juggernaut` (.154), `invoker` (.155)        |
 | Longhorn-only nodes       | `longhorn-01` (.156), `longhorn-02` (.157)                    |
 | MetalLB LoadBalancer pool | `10.19.94.181 - 10.19.94.200`                                  |

@@ -73,6 +73,17 @@ ports:
     forwardedHeaders:
       trustedIPs:
         - "10.19.94.0/24"
+    # Accept PROXY protocol from the front Docker Traefik (10.19.94.72) on the
+    # TLS-passthrough hop so the real client IP is preserved for every
+    # passthrough app. Optional parsing: connections with OR without a PROXY
+    # header are accepted (non-breaking). The Docker Traefik must send
+    # proxyProtocol v2 for the IP to actually be used.
+    # NOTE: authoritative values live inline in
+    # argo-registry/qa/manifests/infra/traefik.yaml (consumed by Argo); keep
+    # this file in sync.
+    proxyProtocol:
+      trustedIPs:
+        - "10.19.94.72/32"
 
 ingressRoute:
   dashboard:
