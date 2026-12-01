@@ -3,9 +3,22 @@ kind: Kustomization
 
 namespace: argocd-qa
 resources:
-  - https://raw.githubusercontent.com/argoproj/argo-cd/v2.14.2/manifests/ha/install.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.15/manifests/ha/install.yaml
 
 patches:
+  # Only 3 worker nodes are schedulable and the HAProxy Deployment (3 replicas) has required pod
+  # anti-affinity, so a default rolling update (maxUnavailable 25% -> 0) deadlocks waiting for a
+  # 4th node. Allow one replica down during a roll.
+  - patch: |-
+      - op: add
+        path: /spec/strategy
+        value:
+          type: RollingUpdate
+          rollingUpdate:
+            maxUnavailable: 1
+    target:
+      kind: Deployment
+      name: argocd-redis-ha-haproxy
   - patch: |-
       - op: replace
         path: /subjects/0/namespace

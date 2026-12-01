@@ -9,4 +9,7 @@ metadata:
     app.kubernetes.io/part-of: argocd
 data:
   server.insecure: "true"
+  # Argo CD 3.x stops persisting per-resource health in Application .status by default.
+  # Keep it (our checks and notifications read .status.resources[].health).
+  controller.resource.health.persist: "true"
   # redis.server: argocd-redis-ha-haproxy:6379

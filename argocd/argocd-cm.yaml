@@ -9,6 +9,9 @@ metadata:
     app.kubernetes.io/name: argocd-cm
     app.kubernetes.io/part-of: argocd
 data:
+  # Argo CD 3.x defaults to annotation tracking; keep label tracking so existing apps
+  # (notably bootstrap-qa with ApplyOutOfSyncOnly) do not need a mass re-sync.
+  application.resourceTrackingMethod: label
   # -----------------------------------------------------------------------
   # Cluster-wide ignoreDifferences rules.
   #

@@ -188,10 +188,11 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
-      # ServerSideApply=true removed: fails on Deployment.spec.strategy ($retainKeys) with Argo CD v2.14.2
-      # (same as cert-manager and hashicorpvault). See argo-registry/qa/ISSUES.md #3.
+      # Server-side apply, no Replace: the kube-prometheus-stack CRDs are too large for client-side
+      # apply ("annotations too long"), and Replace=true triggered the $retainKeys failure on
+      # prometheus-operator. Verified on Argo CD v3.4.15. See argo-registry/qa/ISSUES.md #3.
+      - ServerSideApply=true
       - RespectIgnoreDifferences=true
-      - Replace=true
     automated:
       prune: false
       selfHeal: true
