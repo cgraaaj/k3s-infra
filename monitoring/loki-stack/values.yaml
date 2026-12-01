@@ -32,6 +32,19 @@ loki:
     existingClaim: loki-pvc
   
   config:
+    # Chunk retention for boltdb-shipper + S3 is done by the COMPACTOR, not the table manager.
+    # The chart default compactor.shared_store is "filesystem", which never sees the S3 index,
+    # so nothing was ever deleted and MinIO ran out of inodes (see argo-registry/qa/ISSUES.md #15/#16).
+    compactor:
+      shared_store: s3
+      working_directory: /data/loki/boltdb-shipper-compactor
+      retention_enabled: true
+      retention_delete_delay: 2h
+      # Default is 150 concurrent deletes; far too aggressive for the 2-node Pi MinIO.
+      retention_delete_worker_count: 10
+    limits_config:
+      retention_period: 168h # 7 days
+    # Not effective for object-store chunks with boltdb-shipper; kept only to avoid churn.
     table_manager:
       retention_deletes_enabled: true
       retention_period: 168h # 7 days
