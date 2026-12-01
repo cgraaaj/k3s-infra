@@ -188,7 +188,8 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
-      - ServerSideApply=true
+      # ServerSideApply=true removed: fails on Deployment.spec.strategy ($retainKeys) with Argo CD v2.14.2
+      # (same as cert-manager and hashicorpvault). See argo-registry/qa/ISSUES.md #3.
       - RespectIgnoreDifferences=true
       - Replace=true
     automated:
