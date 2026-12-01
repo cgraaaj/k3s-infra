@@ -11,6 +11,17 @@ loki:
       path: /ready
       port: http-metrics
 
+  # S3 secret key comes from the loki-s3 Secret (never committed). Loki expands
+  # ${LOKI_S3_SECRET_KEY} in its config because of -config.expand-env=true.
+  extraArgs:
+    config.expand-env: "true"
+  env:
+    - name: LOKI_S3_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: loki-s3
+          key: secret_key
+
   persistence:
     enabled: true
     existingClaim: loki-pvc
@@ -34,7 +45,7 @@ loki:
         s3: "http://minio.minio.svc.cluster.local:9000"
         bucketnames: "loki-bucket"
         access_key_id: "loki-svc"
-        secret_access_key: "REPLACE_FROM_VAULT"  # TODO: inject via ExternalSecret; never commit
+        secret_access_key: "${LOKI_S3_SECRET_KEY}"  # from Secret loki-s3 via env; never commit a value
         s3forcepathstyle: true
       boltdb_shipper:
           active_index_directory: /data/loki/boltdb-shipper-active
