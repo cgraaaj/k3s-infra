@@ -6,7 +6,12 @@ loki:
     httpGet:
       path: /ready
       port: http-metrics
+  # Loki replays its WAL before /ready turns 200. After an outage the WAL can be ~1 GB and
+  # replay takes minutes on this ARM node; with the default 45s delay the kubelet killed the
+  # pod mid-replay, so it never finished. The chart has no startupProbe, so allow a long
+  # grace period before liveness can fail. Readiness is unchanged (pod stays unready until done).
   livenessProbe:
+    initialDelaySeconds: 900
     httpGet:
       path: /ready
       port: http-metrics
