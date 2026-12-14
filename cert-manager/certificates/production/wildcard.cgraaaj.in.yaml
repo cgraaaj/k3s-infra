@@ -8,7 +8,7 @@ spec:
   secretName: wildcard-cgraaaj-in-tls
   secretTemplate:
     annotations:
-      replicator.v1/replicate-to: "argocd,argocd-qa,authentik,coder,hashicorpvault,mediaradar,monitoring,stockx,traefik"
+      replicator.v1/replicate-to: "argocd,argocd-qa,authentik,coder,hashicorpvault,mediaradar,mediaradar-svc,monitoring,optionscope,stockx,tickerflow,traefik"
   issuerRef:
     name: letsencrypt-production
     kind: ClusterIssuer

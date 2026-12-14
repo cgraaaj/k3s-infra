@@ -12,7 +12,7 @@ MAIN_SECRET="wildcard-cgraaaj-in-tls"
 DEV_SECRET="wildcard-dev-cgraaaj-in-tls"
 SOURCE_NS="cert-manager"
 
-MAIN_TARGETS=(argocd argocd-qa authentik coder hashicorpvault mediaradar monitoring stockx traefik)
+MAIN_TARGETS=(argocd argocd-qa authentik coder hashicorpvault mediaradar mediaradar-svc monitoring optionscope stockx tickerflow traefik)
 DEV_TARGETS=(authentik istio-system monitoring stockx traefik)
 
 copy_secret() {
