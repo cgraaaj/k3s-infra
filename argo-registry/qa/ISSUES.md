@@ -34,6 +34,10 @@ at snapshot time; fixes marked *pending* are not yet applied to the cluster.
 Also seen: `argocd-test` has its own `sealed-secrets` Deployment at `0/1`, and `argocd`
 has two Applications (`guestbook`, `sa-cache-manager`) with no sync status.
 
+## Network Issues
+
+- **Istio charts (Google Storage 403)**: the endpoint `istio-release.storage.googleapis.com/charts` returns HTTP 403 (access denied). The cluster cannot reach `istio-release.io` (DNS timeout). The cluster has restricted external access or no internet connectivity. This blocks `istio-base`, `istiod`, and `istio-ingressgateway` from pulling their charts. **Status:** blocked on network/firewall investigation and policy clarification.
+
 ## Immediate fixes
 
 1. **Loki**: commit the `volume_enabled` removal and let Argo sync. Verify `loki-0` reaches Running.
