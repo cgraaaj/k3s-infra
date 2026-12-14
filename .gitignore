@@ -30,3 +30,4 @@ Thumbs.db
 *~
 # Local migration / DB dump scratch dir (PG dumps, captured K8s objects, never commit)
 .backups/
+._*
