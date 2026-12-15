@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: loki
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: k3s-monitoring
+    release: prometheus
+spec:
+  namespaceSelector:
+    matchNames: [loki]
+  selector:
+    matchLabels:
+      app: loki
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 20s
