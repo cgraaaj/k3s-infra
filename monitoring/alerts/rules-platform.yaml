@@ -1,0 +1,35 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: k3s-monitoring
+    release: prometheus
+spec:
+  groups:
+    - name: platform.storage
+      rules:
+        - alert: PVCInodesFillingUp
+          expr: kubelet_volume_stats_inodes_used / kubelet_volume_stats_inodes > 0.80
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is over 80% of its inodes"
+        - alert: PVCInodesCritical
+          expr: kubelet_volume_stats_inodes_used / kubelet_volume_stats_inodes > 0.95
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is over 95% of its inodes"
+    - name: platform.availability
+      rules:
+        - alert: MinIOTargetDown
+          expr: up{job="minio"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "MinIO metrics target {{ $labels.instance }} is down"
