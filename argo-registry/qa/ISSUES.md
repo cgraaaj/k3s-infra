@@ -34,6 +34,23 @@ at snapshot time; fixes marked *pending* are not yet applied to the cluster.
 Also seen: `argocd-test` has its own `sealed-secrets` Deployment at `0/1`, and `argocd`
 has two Applications (`guestbook`, `sa-cache-manager`) with no sync status.
 
+## Monitoring Stack (Completed 2026-12-15)
+
+**Full monitoring integration: persistent Prometheus (7d/10Gi), 19 scrape targets up, 33 dashboards, 2 alert groups, 3 Argo apps managing all configs in Git.**
+
+| Metric | Value | Notes |
+|--------|-------|-------|
+| Prometheus retention | 7d | Configured; 6h history lost on first sync |
+| Prometheus storage | 10Gi Bound on longhorn-retain | PVC provisioned via StatefulSet volumeClaimTemplate |
+| Scrape targets up | 19 | All component targets healthy: minio(4), loki(1), promtail(6), longhorn(1), argocd(5), cert-manager(1), traefik(1) |
+| Scrape targets intentionally disabled | 3 | kube-controller-manager, kube-scheduler, kube-proxy (k3s binds to 127.0.0.1; enable via /etc/rancher/k3s/config.yaml P2.A) |
+| Scrape targets unreachable | 1 | enigma node (10.100.100.4, offline) |
+| Grafana dashboards | 33 ConfigMaps | 27 from kube-prometheus-stack + 6 custom (MinIO, Longhorn, ArgoCD, Traefik, cert-manager, Node Exporter Full) |
+| Alert rule groups | 2 up, 0 errors | platform.storage (PVC inodes), platform.availability (MinIO down) |
+| GitOps coverage | 100% | 3 Argo apps: monitoring-servicemonitors, monitoring-alerts, monitoring-dashboards (all Synced Healthy) |
+
+Commits: 7c9f724 (unseal fix) → 966d260 (dashboards). Full runbook in `monitoring/MONITORING-PLAN.md`.
+
 ## Network Issues
 
 - **Istio charts (Google Storage 403)**: the endpoint `istio-release.storage.googleapis.com/charts` returns HTTP 403 (access denied). The cluster cannot reach `istio-release.io` (DNS timeout). The cluster has restricted external access or no internet connectivity. This blocks `istio-base`, `istiod`, and `istio-ingressgateway` from pulling their charts. **Status:** blocked on network/firewall investigation and policy clarification.
