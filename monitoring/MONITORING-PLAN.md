@@ -259,7 +259,7 @@ propagate child changes before. Do not apply the Application by hand; report it.
 $K get nodes | grep control-plane
 ```
 - If **all three** control-plane nodes (pudge, crystalmaiden, enigma) are `Ready` -> do **P2.A**.
-- Otherwise (enigma NotReady, the current state) -> do **P2.B** only. Restarting k3s on one of two healthy
+- Otherwise (enigma NotReady) -> do **P2.B** only. As of 2026-12-15 all three are Ready, so do P2.A. Restarting k3s on one of two healthy
   etcd members would break quorum.
 
 ### P2.B Silence the known-unreachable control-plane targets (do this now)
