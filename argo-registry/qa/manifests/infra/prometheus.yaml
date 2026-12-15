@@ -88,10 +88,8 @@ spec:
                   - node
                 targetLabel: instance
         kubeControllerManager:
-          enabled: true
-          endpoints:
-            - 10.19.94.151
-            - 10.19.94.152
+          enabled: false
+          # Disabled until k3s exposes metrics on 0.0.0.0 (monitoring/MONITORING-PLAN.md P2.A)
         coreDns:
           enabled: true
         kubeDns:
@@ -99,15 +97,11 @@ spec:
         kubeEtcd:
           enabled: false
         kubeScheduler:
-          enabled: true
-          endpoints:
-            - 10.19.94.151
-            - 10.19.94.152
+          enabled: false
+          # Disabled until k3s exposes metrics on 0.0.0.0 (monitoring/MONITORING-PLAN.md P2.A)
         kubeProxy:
-          enabled: true
-          endpoints:
-            - 10.19.94.151
-            - 10.19.94.152
+          enabled: false
+          # Disabled until k3s exposes metrics on 0.0.0.0 (monitoring/MONITORING-PLAN.md P2.A)
         kubeStateMetrics:
           enabled: true
         kube-state-metrics:
