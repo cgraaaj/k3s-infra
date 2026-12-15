@@ -1,0 +1,23 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: minio
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: k3s-monitoring
+    release: prometheus
+spec:
+  namespaceSelector:
+    matchNames: [minio]
+  selector:
+    matchLabels:
+      app: minio
+  endpoints:
+    - port: http
+      path: /minio/v2/metrics/cluster
+      interval: 30s
+      scrapeTimeout: 20s
+    - port: http
+      path: /minio/v2/metrics/node
+      interval: 30s
+      scrapeTimeout: 20s
