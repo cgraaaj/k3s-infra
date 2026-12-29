@@ -4,20 +4,17 @@ authentik:
     # performance data to sentry.io, and is fully opt-in
     error_reporting:
         enabled: true
+    # Required from 2026.11; also prevents mixed-content / redirect issues from 2026.8+.
+    web:
+        base_url: "https://auth.cgraaaj.in"
     postgresql:
         password: "eQgh1foRx0WdAjfrstUgoP2N77cv1yR4ACgzdUlYUovqVmCd8D"
 server:
-  podLabels: 
+  podLabels:
     app: authentik
 postgresql:
     enabled: true
     auth:
         password: "eQgh1foRx0WdAjfrstUgoP2N77cv1yR4ACgzdUlYUovqVmCd8D"
-    # primary:
-    #     persistence:
-    #         enabled: true
-    #         storageClass: "longhorn"
-    #         accessModes:
-    #             - ReadWriteOnce
-redis:
-    enabled: true
+    # Persistence is set via Argo Application helm.parameters
+    # (postgresql.primary.persistence.*) so Longhorn retain sticks across chart bumps.

@@ -55,7 +55,7 @@ ports:
     # (the main Docker Traefik at 10.19.94.72 chains forward-auth calls to
     # this K8s Traefik). Without this, K8s Traefik REWRITES X-Forwarded-Host
     # to its own service Host, which makes Authentik's forward_domain outpost
-    # record `auth.dev.cgraaaj.in` as the post-login redirect destination
+    # record `auth.cgraaaj.in` as the post-login redirect destination
     # instead of the actual origin (e.g. homelab.cgraaaj.in). That manifests
     # as "redirected to Authentik main page after login" for every protected
     # app served via the Docker Traefik -> K8s Authentik hairpin.

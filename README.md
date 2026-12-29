@@ -17,7 +17,7 @@ infrastructure, Helm releases, and applications.
 | Ingress edge              | Traefik, VIP `10.19.94.181`                                    |
 | Base domain (dev)         | `*.dev.cgraaaj.in` (wildcard via cert-manager + Cloudflare DNS-01) |
 | ArgoCD (primary)          | `argocd-qa` namespace → https://argocd.qa.cgraaaj.in          |
-| Auth / SSO                | Authentik (`auth.dev.cgraaaj.in`)                             |
+| Auth / SSO                | Authentik (`auth.cgraaaj.in`)                             |
 
 ## High-level flow
 

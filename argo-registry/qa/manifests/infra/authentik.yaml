@@ -10,14 +10,13 @@ spec:
   sources:
     - repoURL: https://charts.goauthentik.io
       chart: authentik
-      targetRevision: 2025.12.4
+      targetRevision: 2026.11.0
       helm:
         valueFiles:
           - $values/authentik/values.yaml
         # Inline overrides to land postgres on longhorn-retain instead of local-path.
         # Done here (not in cgraaaj/k3s-infra values.yaml) so the migration is contained
-        # to a single repo PR. In chart 2025.12.4 the postgres section was restructured
-        # to bitnami subchart layout, so the keys are postgresql.primary.persistence.*
+        # to a single repo PR. Keys are postgresql.primary.persistence.*
         # (NOT postgresql.storageClass / postgresql.persistence.storageClass).
         parameters:
           - name: postgresql.primary.persistence.enabled
@@ -26,6 +25,10 @@ spec:
             value: longhorn-retain
           - name: postgresql.primary.persistence.size
             value: 8Gi
+          # Required from authentik 2026.11; set here so upgrades don't depend on UI state.
+          - name: authentik.web.base_url
+            value: https://auth.cgraaaj.in
+
     - repoURL: https://github.com/cgraaaj/k3s-infra.git
       targetRevision: master
       ref: values

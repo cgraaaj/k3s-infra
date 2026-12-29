@@ -10,7 +10,7 @@ spec:
   entryPoints:
     - websecure
   routes:
-    - match: Host(`auth.dev.cgraaaj.in`)
+    - match: Host(`auth.cgraaaj.in`)
       kind: Rule
       services:
         - name: authentik-service
@@ -19,4 +19,4 @@ spec:
         - name: default-headers
           namespace: default
   tls:
-    secretName: wildcard-dev-cgraaaj-in-tls
+    secretName: wildcard-cgraaaj-in-tls
