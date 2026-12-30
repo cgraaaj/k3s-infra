@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://helm.mittwald.de
     chart: kubernetes-replicator
-    targetRevision: 2.12.3
+    targetRevision: 2.12.6
   destination:
     server: https://kubernetes.default.svc
     namespace: kubernetes-replicator
