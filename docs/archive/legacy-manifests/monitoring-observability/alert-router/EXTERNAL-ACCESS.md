@@ -20,9 +20,9 @@ http://<any-k3s-node-ip>:30808/webhook/uptime-kuma
 ```
 
 **Examples**:
-- `http://192.168.1.67:30808/webhook/uptime-kuma` (pudge)
-- `http://192.168.1.68:30808/webhook/uptime-kuma` (crystalmaiden)
-- `http://192.168.1.69:30808/webhook/uptime-kuma` (mirana)
+- `http://10.19.94.151:30808/webhook/uptime-kuma` (pudge)
+- `http://10.19.94.152:30808/webhook/uptime-kuma` (crystalmaiden)
+- `http://10.19.94.153:30808/webhook/uptime-kuma` (mirana)
 - etc.
 
 ### 🌐 Option 2: Ingress with TLS (Production)
@@ -75,7 +75,7 @@ https://alert-router.dev.cgraaaj.in/webhook/uptime-kuma
 
 **NodePort**:
 ```bash
-curl -X POST http://192.168.1.67:30808/webhook/uptime-kuma \
+curl -X POST http://10.19.94.151:30808/webhook/uptime-kuma \
   -H "Content-Type: application/json" \
   -d '{
     "heartbeat": {
@@ -116,7 +116,7 @@ kubectl get svc -n monitoring alert-router
 ### Check NodePort is accessible:
 ```bash
 # From Uptime Kuma host
-curl http://192.168.1.67:30808/health
+curl http://10.19.94.151:30808/health
 ```
 
 ### Check logs:

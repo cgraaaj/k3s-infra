@@ -1,0 +1,108 @@
+---
+# Availability alerts for HashiCorp Vault and its auto-unseal CronJob.
+#
+# Context: after a node/power outage the Vault pod restarts sealed. Everything
+# that injects secrets via vault-agent (including mediaradar-svc) then hangs in
+# init with "Vault is sealed" and stops serving traffic. The unseal CronJob is
+# the only automatic recovery path, so we alert when:
+#   1. Vault pod is not Ready (usually: sealed).
+#   2. The unseal CronJob is suspended (this was the Dec-2026 root cause).
+#   3. The unseal CronJob has recent failed Jobs.
+#   4. The unseal CronJob stopped scheduling entirely.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: vault-availability
+  namespace: monitoring
+  labels:
+    release: prometheus
+spec:
+  groups:
+    - name: vault-availability
+      interval: 30s
+      rules:
+        - alert: VaultNotReady
+          expr: |
+            kube_pod_status_ready{namespace="hashicorpvault", pod="hashicorpvault-0", condition="true"} == 0
+          for: 3m
+          labels:
+            severity: critical
+            component: vault
+          annotations:
+            summary: "Hashicorp Vault pod is not Ready (likely sealed)"
+            description: |
+              Vault (hashicorpvault/hashicorpvault-0) has been not Ready for
+              more than 3 minutes. After a restart Vault starts sealed, and any
+              pod using vault-agent-init (e.g. mediaradar-svc) will stay stuck
+              in Init until it is unsealed.
+
+              Check:
+                kubectl exec -n hashicorpvault hashicorpvault-0 -- vault status
+                kubectl logs -n hashicorpvault job/vault-unseal-<latest>
+                kubectl get cronjob -n hashicorpvault vault-unseal -o jsonpath='{.spec.suspend}'
+
+              Manual unseal (if the CronJob is broken):
+                kubectl create job -n hashicorpvault --from=cronjob/vault-unseal vault-unseal-manual-1
+
+        - alert: VaultUnsealCronJobSuspended
+          expr: |
+            kube_cronjob_spec_suspend{namespace="hashicorpvault", cronjob="vault-unseal"} == 1
+          for: 5m
+          labels:
+            severity: critical
+            component: vault
+          annotations:
+            summary: "vault-unseal CronJob is suspended (auto-unseal disabled)"
+            description: |
+              The hashicorpvault/vault-unseal CronJob has spec.suspend=true.
+              Automatic recovery after a Vault restart is disabled — the next
+              node/power outage will leave Vault sealed and take down every
+              vault-agent injected workload (mediaradar-svc included).
+
+              Unsuspend:
+                kubectl patch cronjob -n hashicorpvault vault-unseal --type=merge -p '{"spec":{"suspend":false}}'
+
+              Then fix the Git source (hashicorpvault/vault-unseal-cronjob.yaml
+              in k3s-infra) so Argo CD does not re-suspend/revert it.
+
+        - alert: VaultUnsealJobFailing
+          expr: |
+            (
+              kube_job_failed{namespace="hashicorpvault", job_name=~"vault-unseal-.*", condition="true"} == 1
+            )
+            and on(namespace, job_name)
+            (
+              time() - kube_job_status_start_time{namespace="hashicorpvault", job_name=~"vault-unseal-.*"} < 900
+            )
+          for: 2m
+          labels:
+            severity: critical
+            component: vault
+          annotations:
+            summary: "vault-unseal CronJob is failing (Vault likely still sealed)"
+            description: |
+              A vault-unseal Job started in the last 15 minutes has failed.
+              If Vault is sealed, every vault-agent-injected pod (including
+              mediaradar-svc) is stuck in Init and the API returns 503.
+
+              Inspect logs:
+                kubectl logs -n hashicorpvault -l app.kubernetes.io/name=vault-unseal --tail=100
+
+              Common causes:
+                - vault-unseal-keys secret values are wrong/mangled
+                - Vault is unreachable (pod not running / node down)
+                - script bug (e.g. key not read from the env var correctly)
+
+        - alert: VaultUnsealCronJobStale
+          expr: |
+            time() - kube_cronjob_status_last_schedule_time{namespace="hashicorpvault", cronjob="vault-unseal"} > 15 * 60
+          for: 5m
+          labels:
+            severity: warning
+            component: vault
+          annotations:
+            summary: "vault-unseal CronJob has not scheduled in >15 minutes"
+            description: |
+              kube_cronjob_status_last_schedule_time for vault-unseal is older
+              than 15 minutes. The CronJob controller may be down, the CronJob
+              may be suspended, or its schedule may have been removed.
