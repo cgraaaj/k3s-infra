@@ -35,11 +35,13 @@ spec:
           istio:
             root_namespace: istio-system
           prometheus:
-            url: http://prometheus-prometheus.monitoring.svc.cluster.local:9090
+            # Single source of truth: observability VM 202 (k3s runs only a
+            # PrometheusAgent). k3s pods can reach 10.19.94.76 directly.
+            url: http://10.19.94.76:9090
           grafana:
             enabled: true
-            in_cluster_url: http://grafana.monitoring.svc.cluster.local:80
-            url: https://grafana.dev.cgraaaj.in
+            in_cluster_url: http://10.19.94.76:3000
+            url: https://grafana.cgraaaj.in
           tracing:
             enabled: false  # Can enable Jaeger later
         
