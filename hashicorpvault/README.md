@@ -12,6 +12,107 @@ vault operator init
 vault operator unseal   # run 3 times with different keys
 ```
 
+## Recovering a sealed Vault (503s after a node / power outage)
+
+Vault starts **sealed** after every restart, including a node reboot or power
+loss. Pods that use `vault-agent-init` — `mediaradar-svc` included — then stay
+stuck in `Init:0/2` with `Vault is sealed` in the init logs, never become
+Service endpoints, and Traefik returns **503** to users.
+
+The auto-unseal cron (`vault-unseal-cronjob.yaml`) is the intended recovery
+path. **Keep it unsuspended.** In Dec 2026 a suspended cron (since Dec 17) plus
+a broken key lookup (`eval KEY=\$$KEY_VAR` in busybox `sh` resolves to the
+variable *name*, not its value, so Vault answered
+`400 'key' must be a valid hex or base64 string`) left Vault sealed for over
+an hour.
+
+### Diagnose
+
+```bash
+# 1. Is Vault sealed?
+kubectl get pod -n hashicorpvault hashicorpvault-0
+kubectl exec -n hashicorpvault hashicorpvault-0 -- vault status
+# sealed=true, ready=false -> this runbook applies.
+
+# 2. Is the unseal CronJob allowed to run?
+kubectl get cronjob -n hashicorpvault vault-unseal \
+  -o jsonpath='suspend={.spec.suspend} lastSuccessful={.status.lastSuccessfulTime}{"\n"}'
+
+# 3. Why is the latest unseal job failing?
+kubectl get jobs -n hashicorpvault --sort-by=.metadata.creationTimestamp | tail -n 5
+kubectl logs -n hashicorpvault job/<latest-vault-unseal-job> --tail=50
+
+# 4. Is the app just waiting on Vault?
+kubectl get pod -n mediaradar-svc
+# Init:0/2 with vault-agent-init -> expected while Vault is sealed.
+kubectl get endpoints -n mediaradar-svc
+# mediaradar-svc-k8s <none> -> the 503.
+```
+
+### Recover
+
+```bash
+# 0. Never print unseal keys. Check the script still reads them correctly:
+kubectl get cronjob -n hashicorpvault vault-unseal \
+  -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].command[2]}' \
+  | grep 'KEY='
+# Expected: KEY=$(printenv "$KEY_VAR")
+# Broken (busybox eval passes the variable NAME): eval KEY=\$$KEY_VAR
+
+# 1. Make sure it is not suspended.
+kubectl patch cronjob -n hashicorpvault vault-unseal \
+  --type=merge -p '{"spec":{"suspend":false}}'
+
+# 2. Run the unseal job immediately instead of waiting for the next tick.
+kubectl create job -n hashicorpvault --from=cronjob/vault-unseal vault-unseal-manual-1
+kubectl logs -n hashicorpvault job/vault-unseal-manual-1 --tail=50
+# Expect: "VAULT_UNSEAL_KEY_1 attempt 1: HTTP 200 ... progress":1
+#         "VAULT_UNSEAL_KEY_3 ... sealed":false
+#         "OK: Vault is unsealed"
+
+# 3. Verify Vault is Ready again.
+kubectl get pod -n hashicorpvault hashicorpvault-0    # 1/1 Running
+
+# 4. Restart pods stuck in Init (vault-agent-init only runs on pod start).
+kubectl delete pod -n mediaradar-svc -l app.kubernetes.io/name=k8s
+# or: kubectl rollout restart deploy/mediaradar-svc-k8s -n mediaradar-svc
+
+# 5. Verify recovery.
+kubectl get pod -n mediaradar-svc                      # 3/3 Running
+kubectl get endpoints -n mediaradar-svc                # has a :5000 endpoint
+kubectl exec -n mediaradar-svc deploy/mediaradar-svc-k8s -c k8s -- \
+  node -e "fetch('http://127.0.0.1:5000/').then(r=>console.log(r.status))"
+curl -sk -o /dev/null -w '%{http_code}\n' https://mediaradar.cgraaaj.in/
+# internal 200; external 302 (Authentik SSO) instead of 503.
+```
+
+If the CronJob itself is broken and you must unseal manually, run
+`vault operator unseal` three times **inside** `hashicorpvault-0` using keys
+from the `vault-unseal-keys` Secret (3 shares, threshold 3) — read them without
+echoing, or supply them from your password manager.
+
+### Why it will not silently recur
+
+- `monitoring/alerts/vault-availability.yaml` (PrometheusRule `vault-availability`) pages on:
+  - `VaultNotReady` — Vault pod not Ready / sealed for > 3m
+  - `VaultUnsealCronJobSuspended` — `spec.suspend == 1` for > 5m
+  - `VaultUnsealJobFailing` — a `vault-unseal` Job started in the last 15m failed
+  - `VaultUnsealCronJobStale` — CronJob has not scheduled in > 15m
+- The CronJob script uses `KEY=$(printenv "$KEY_VAR")`; do **not** reintroduce
+  `eval KEY=\$$KEY_VAR` — busybox `sh` turns it into the literal variable name,
+  which Vault rejects with HTTP 400.
+- The fix must be on `master` in `k3s-infra`: Argo CD's `selfHeal` reverts a
+  live `kubectl patch` of the CronJob. If a temporary `ignoreDifferences` entry
+  was added to the `hashicorpvault` Application while waiting for the commit,
+  remove it once `vault-unseal-cronjob.yaml` is pushed.
+
+### Longer-term hardening
+
+- Configure Vault **auto-unseal** (cloud KMS / Vault Transit) so recovery does
+  not depend on Shamir keys in a CronJob at all.
+- Rotate unseal keys if they were ever printed to logs or chat:
+  `vault operator rekey`.
+
 ## Enable KV v2 and seed secrets
 
 ```bash

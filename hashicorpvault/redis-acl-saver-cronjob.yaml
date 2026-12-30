@@ -47,6 +47,7 @@ spec:
   startingDeadlineSeconds: 120
   jobTemplate:
     spec:
+      ttlSecondsAfterFinished: 3600
       activeDeadlineSeconds: 60
       backoffLimit: 1
       template:
@@ -144,6 +145,7 @@ spec:
   startingDeadlineSeconds: 120
   jobTemplate:
     spec:
+      ttlSecondsAfterFinished: 3600
       activeDeadlineSeconds: 60
       backoffLimit: 0
       template:

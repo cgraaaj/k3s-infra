@@ -13,6 +13,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      ttlSecondsAfterFinished: 3600
       activeDeadlineSeconds: 120
       backoffLimit: 2
       template:
@@ -66,7 +67,7 @@ spec:
 
                   unseal_key() {
                     local KEY_VAR="$1"
-                    eval KEY=\$$KEY_VAR
+                    KEY=$(printenv "$KEY_VAR")
                     if [ -z "${KEY:-}" ]; then
                       echo "ERROR: $KEY_VAR not set in vault-unseal-keys secret"
                       return 1
