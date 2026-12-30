@@ -122,9 +122,9 @@ spec:
             podMonitorSelectorNilUsesHelmValues: false
             probeSelectorNilUsesHelmValues: false
             scrapeInterval: 60s
-            # Raised from 25000 (which made apiserver/kubelet targets fail with
-            # "sample limit exceeded"); the 8GB-Pi TSDB OOM constraint is gone with the agent.
-            enforcedSampleLimit: 50000
+            # 100000: control-plane kubelet /metrics is ~60k samples (etcd/apiserver
+            # embedded in k3s); the 8GB-Pi TSDB OOM constraint is gone with the agent.
+            enforcedSampleLimit: 100000
             resources:
               requests:
                 cpu: 200m
